@@ -9,14 +9,18 @@ $sql = "SELECT sl.product_id,
                COALESCE(p.name, CONCAT('Product #', sl.product_id)) AS product_name,
                sl.user_id,
                COALESCE(u.full_name, CONCAT('User #', sl.user_id)) AS added_by,
-               CASE WHEN sl.action_type = 'STOCK_OUT' THEN -ABS(sl.quantity_change)
-                    ELSE sl.quantity_change END AS quantity_change,
-               sl.platform, sl.action_type, sl.created_at
+               CASE
+                   WHEN sl.action_type = 'STOCK_OUT' THEN -ABS(sl.quantity_change)
+                   ELSE sl.quantity_change
+               END AS quantity_change,
+               sl.platform,
+               sl.action_type,
+               sl.created_at
         FROM stock_logs sl
         LEFT JOIN products p ON p.id = sl.product_id
         LEFT JOIN users u ON u.id = sl.user_id
         WHERE sl.action_type IN ('CREATED', 'STOCK_IN', 'STOCK_OUT')
-        ORDER BY created_at DESC";
+        ORDER BY sl.created_at DESC";
 
 $stockLogs = mysqli_query($conn, $sql);
 

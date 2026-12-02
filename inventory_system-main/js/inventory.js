@@ -1,3 +1,4 @@
+// Shared state used by product cards, edit controls, and image uploads.
 var canManageProducts = false;
 var selectedProduct = null;
 
@@ -130,6 +131,7 @@ $(document).ready(function () {
 var dropzone = null;
 
 if (typeof Dropzone !== "undefined") {
+    // Keep uploads manual so the product is saved only after its image is uploaded.
     dropzone = new Dropzone("#productDropzone", {
         url: "php/api/upload_image.php",
         paramName: "image",
@@ -148,6 +150,7 @@ if (typeof Dropzone !== "undefined") {
 }
 
 function escapeHtml(value) {
+    // Product data is inserted into HTML templates, so escape it before rendering.
     return $("<div>").text(value == null ? "" : value).html();
 }
 
@@ -224,6 +227,7 @@ function loadCards() {
                     </article>
                 `);
 
+                // Cache the product on its card for the details modal.
                 card.data("product", product);
                 card.find(".product-card-image img").on("error", function () {
                     $(this).parent().html('<span class="text-secondary">No Image</span>');
@@ -315,6 +319,7 @@ $("#formAddProduct").on("submit", function (e) {
 
 if (dropzone) {
     dropzone.on("success", function (file, response) {
+        // Dropzone may return JSON as text; parse it before checking the upload result.
         if (typeof response === "string") {
             try {
                 response = JSON.parse(response);
@@ -355,6 +360,7 @@ $(document).on("click", ".product-card", function (e) {
         return;
     }
 
+    // Fill the details modal from the cached product and open it.
     $("#modalProductDetailsLabel").text(product.name);
     // Keep the selected product available to the edit-details button.
     selectedProduct = product;
