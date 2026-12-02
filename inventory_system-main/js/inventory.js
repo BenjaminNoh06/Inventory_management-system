@@ -10,7 +10,7 @@ window.addEventListener("auth", function () {
     $("#profile_name").text(json.full_name);
     canManageProducts = String(json.role || "").toLowerCase() === "admin";
 
-    // Only administrators can create categories, edit details, or archive products.
+    // Only administrators can create categories, edit details, or delete products.
     if (canManageProducts) {
         $("#addProductButton").removeAttr("hidden");
         $("#addCategoryButton").removeAttr("hidden");
@@ -215,8 +215,8 @@ function loadCards() {
                                     </button>
                                 </div>
                                 ${canManageProducts ? `
-                                    <button type="button" class="btn btn-sm btn-outline-danger btn-archive" data-id="${product.id}" title="Archive Product">
-                                        <i class="bi bi-archive-fill"></i>
+                                    <button type="button" class="btn btn-sm btn-outline-danger btn-delete" data-id="${product.id}" title="Delete Product">
+                                        <i class="bi bi-trash-fill"></i>
                                     </button>
                                 ` : ""}
                             </div>
@@ -342,7 +342,7 @@ if (dropzone) {
 
 // Open the detail modal when a product card is clicked.
 $(document).on("click", ".product-card", function (e) {
-    if ($(e.target).closest(".btn-archive, .btn-add-quantity, .btn-remove-quantity, .quantity-control").length) {
+    if ($(e.target).closest(".btn-delete, .btn-add-quantity, .btn-remove-quantity, .quantity-control").length) {
         return;
     }
 
@@ -503,26 +503,25 @@ $(document).on("click", ".btn-remove-quantity", function (e) {
     });
 });
 
-$(document).on("click", ".btn-archive", function (e) {
+$(document).on("click", ".btn-delete", function (e) {
     e.stopPropagation();
     var productId = $(this).data("id");
 
-    if (!confirm("Archive this product? Its stock history will be kept.")) {
+    if (!confirm("Permanently delete this product? This cannot be undone.")) {
         return;
     }
 
-    // Archive instead of deleting so existing stock-log references remain valid.
     $.post("php/api/delete_product.php", { id: productId }, function (response) {
         if (response.status === "success") {
             loadCards();
-            showToast(response.message || "Product archived.", "success");
+            showToast(response.message || "Product deleted.", "success");
         } else {
-            showToast(response.message || "Could not archive the product.", "error");
+            showToast(response.message || "Could not delete the product.", "error");
         }
     }, "json").fail(function (xhr) {
         var message = xhr.responseJSON && xhr.responseJSON.message
             ? xhr.responseJSON.message
-            : "Could not archive the product.";
+            : "Could not delete the product.";
         showToast(message, "error");
     });
 });
