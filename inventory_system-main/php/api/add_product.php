@@ -3,7 +3,6 @@ header("Content-Type: application/json");
 require_once __DIR__ . "/../core/connection.php";
 require_once __DIR__ . "/../core/admin_tools.php";
 
-// Only admins can add new products.
 requireAdmin();
 
 if ($_SERVER["REQUEST_METHOD"] !== "POST") {
@@ -12,104 +11,85 @@ if ($_SERVER["REQUEST_METHOD"] !== "POST") {
     exit();
 }
 
-$sku = isset($_POST["sku"]) ? trim($_POST["sku"]) : "";
-$name = isset($_POST["name"]) ? trim($_POST["name"]) : "";
-$description = isset($_POST["description"]) ? trim($_POST["description"]) : "";
-$unitPrice = isset($_POST["unit_price"]) ? $_POST["unit_price"] : 0;
-$quantity = isset($_POST["quantity"]) ? $_POST["quantity"] : 0;
-$minimumStock = isset($_POST["min_stock_threshold"]) ? $_POST["min_stock_threshold"] : 0;
-$imagePath = isset($_POST["image_path"]) ? trim($_POST["image_path"]) : "";
-$categoryInput = isset($_POST["category_id"]) ? trim($_POST["category_id"]) : "";
-
-$errorMessage = "";
+$name = trim($_POST["name"] ?? "");
+$sku = trim($_POST["sku"] ?? "");
+$description = trim($_POST["description"] ?? "");
+$imagePath = trim($_POST["image_path"] ?? "");
+$unitPrice = $_POST["unit_price"] ?? "";
+$quantity = $_POST["quantity"] ?? "";
+$minimumStock = $_POST["min_stock_threshold"] ?? "";
+$categoryId = $_POST["category_id"] ?? "";
 
 if ($name === "") {
-    $errorMessage = "Product name is required.";
-} elseif (!is_numeric($unitPrice) || $unitPrice < 0) {
-    $errorMessage = "Enter a valid unit price.";
-} elseif (filter_var($quantity, FILTER_VALIDATE_INT) === false || $quantity < 0) {
-    $errorMessage = "Enter a valid quantity.";
-} elseif (filter_var($minimumStock, FILTER_VALIDATE_INT) === false || $minimumStock < 0) {
-    $errorMessage = "Enter a valid minimum stock amount.";
-} elseif ($categoryInput === "" || !ctype_digit($categoryInput) || (int)$categoryInput < 1) {
-    $errorMessage = "Enter a valid category ID.";
+    $message = "Product name is required.";
+} elseif (!is_numeric($unitPrice) || (float)$unitPrice < 0) {
+    $message = "Enter a valid unit price.";
+} elseif (filter_var($quantity, FILTER_VALIDATE_INT) === false || (int)$quantity < 0) {
+    $message = "Enter a valid quantity.";
+} elseif (filter_var($minimumStock, FILTER_VALIDATE_INT) === false || (int)$minimumStock < 0) {
+    $message = "Enter a valid minimum stock amount.";
+} elseif (filter_var($categoryId, FILTER_VALIDATE_INT) === false || (int)$categoryId < 1) {
+    $message = "Select a valid category.";
 }
 
-if ($errorMessage !== "") {
+if (isset($message)) {
     http_response_code(400);
-    echo json_encode(array("status" => "error", "message" => $errorMessage));
+    echo json_encode(array("status" => "error", "message" => $message));
     exit();
 }
 
-$categoryId = (int)$categoryInput;
 $unitPrice = (float)$unitPrice;
 $quantity = (int)$quantity;
 $minimumStock = (int)$minimumStock;
+$categoryId = (int)$categoryId;
+$userId = (int)$_SESSION["user_id"];
+$platformInput = strtoupper(trim($_POST["platform"] ?? "WEB"));
+$platform = in_array($platformInput, array("MOBILE", "ANDROID"), true) ? "MOBILE" : "WEB";
 
-if (!mysqli_set_charset($conn, "utf8mb4")) {
-    http_response_code(500);
-    echo json_encode(array("status" => "error", "message" => mysqli_error($conn)));
-    exit();
-}
+mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+$transactionStarted = false;
 
-// Escape text so apostrophes do not break the SQL query.
-$sku = mysqli_real_escape_string($conn, $sku);
-$name = mysqli_real_escape_string($conn, $name);
-$description = mysqli_real_escape_string($conn, $description);
-$imagePath = mysqli_real_escape_string($conn, $imagePath);
+try {
+    mysqli_begin_transaction($conn);
+    $transactionStarted = true;
 
-$sql = "INSERT INTO products
-    (sku, name, description, unit_price, quantity, min_stock_threshold, image_path, category_id, updated_at)
-    VALUES ('$sku', '$name', '$description', $unitPrice, $quantity, $minimumStock, '$imagePath', $categoryId, NOW())";
-
-// Add the product and its history record together.
-mysqli_begin_transaction($conn);
-if (mysqli_query($conn, $sql)) {
-    $productId = mysqli_insert_id($conn);
-    $platformInput = isset($_POST["platform"]) ? strtoupper(trim($_POST["platform"])) : "WEB";
-    $platform = ($platformInput === "MOBILE" || $platformInput === "ANDROID") ? "MOBILE" : "WEB";
-
-    $stockLog = mysqli_prepare(
+    $product = mysqli_prepare(
         $conn,
-        "INSERT INTO stock_logs (product_id, user_id, action_type, quantity_change, platform) VALUES (?, ?, 'CREATED', ?, ?)"
+        "INSERT INTO products
+         (sku, name, description, unit_price, quantity, min_stock_threshold, image_path, category_id, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())"
     );
+    mysqli_stmt_bind_param($product, "sssdiisi", $sku, $name, $description, $unitPrice, $quantity, $minimumStock, $imagePath, $categoryId);
+    mysqli_stmt_execute($product);
+    $productId = mysqli_insert_id($conn);
+    mysqli_stmt_close($product);
 
-    if (!$stockLog) {
-        mysqli_rollback($conn);
-        http_response_code(500);
-        echo json_encode(array("status" => "error", "message" => mysqli_error($conn)));
-        exit();
-    }
+    // Keep the initial stock history entry in the same transaction as the product.
+    $log = mysqli_prepare(
+        $conn,
+        "INSERT INTO stock_logs (product_id, user_id, action_type, quantity_change, platform)
+         VALUES (?, ?, 'CREATED', ?, ?)"
+    );
+    mysqli_stmt_bind_param($log, "iiis", $productId, $userId, $quantity, $platform);
+    mysqli_stmt_execute($log);
+    mysqli_stmt_close($log);
 
-    $userId = (int)$_SESSION["user_id"];
-    mysqli_stmt_bind_param($stockLog, "iiis", $productId, $userId, $quantity, $platform);
-
-    if (!mysqli_stmt_execute($stockLog)) {
-        $message = mysqli_stmt_error($stockLog);
-        mysqli_stmt_close($stockLog);
-        mysqli_rollback($conn);
-        http_response_code(500);
-        echo json_encode(array("status" => "error", "message" => $message));
-        exit();
-    }
-
-    mysqli_stmt_close($stockLog);
-    if (!mysqli_commit($conn)) {
-        mysqli_rollback($conn);
-        http_response_code(500);
-        echo json_encode(array("status" => "error", "message" => mysqli_error($conn)));
-        exit();
-    }
-
-    $response = array(
+    mysqli_commit($conn);
+    echo json_encode(array(
         "status" => "success",
         "message" => "Product added successfully.",
         "product_id" => $productId
-    );
-} else {
-    mysqli_rollback($conn);
-    http_response_code(500);
-    $response = array("status" => "error", "message" => mysqli_error($conn));
-}
+    ));
+} catch (mysqli_sql_exception $error) {
+    if ($transactionStarted) {
+        mysqli_rollback($conn);
+    }
 
-echo json_encode($response);
+    error_log($error->getMessage());
+    http_response_code($error->getCode() === 1062 ? 409 : 500);
+    $message = $error->getCode() === 1062
+        ? "That SKU is already in use."
+        : "Could not add the product.";
+    echo json_encode(array("status" => "error", "message" => $message));
+}
+?>

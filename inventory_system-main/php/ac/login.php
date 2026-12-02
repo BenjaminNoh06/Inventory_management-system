@@ -1,4 +1,5 @@
 <?php 
+header("Content-Type: application/json");
 include_once "../core/connection.php";
 
 $user = $_POST["users"];
