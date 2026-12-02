@@ -24,12 +24,12 @@ $statement = null;
 try {
     $statement = mysqli_prepare($conn, "DELETE FROM products WHERE id = ?");
     if (!$statement) {
-        throw new RuntimeException(mysqli_error($conn));
+        throw new mysqli_sql_exception(mysqli_error($conn));
     }
 
     mysqli_stmt_bind_param($statement, "i", $productId);
     if (!mysqli_stmt_execute($statement)) {
-        throw new RuntimeException(mysqli_stmt_error($statement));
+        throw new mysqli_sql_exception(mysqli_stmt_error($statement));
     }
 
     if (mysqli_stmt_affected_rows($statement) === 0) {
@@ -41,7 +41,7 @@ try {
 
     mysqli_stmt_close($statement);
     echo json_encode(["status" => "success", "message" => "Product deleted."]);
-} catch (Throwable $error) {
+} catch (mysqli_sql_exception $error) {
     error_log($error->getMessage());
     if ($statement instanceof mysqli_stmt) {
         mysqli_stmt_close($statement);
